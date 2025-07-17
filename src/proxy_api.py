@@ -63,3 +63,6 @@ def is_valid_subreddit_endpoint(payload: SubredditRequest):
     )
     is_valid = is_valid_subreddit(r, payload.name)
     return {"valid": is_valid}
+@app.get("/")
+def read_root():
+    return {"message": "Scraper backend is running"}
