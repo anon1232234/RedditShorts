@@ -2,7 +2,7 @@ from datetime import datetime
 import praw
 import re
 from auths import *
-
+import traceback
 
 def is_valid_subreddit(reddit, name: str) -> bool:
     
@@ -13,66 +13,99 @@ def is_valid_subreddit(reddit, name: str) -> bool:
         return True
     except Exception as e:
         print(f"Subreddit '{name}' is invalid or inaccessible: {e}")
+        traceback.print_exc()
         return False
 
-def scrape_sub(subreddit: str, config: dict, sort="best", top_within="day"):
-    r = praw.Reddit(
-        client_id=REDDIT_CLIENT_ID,
-        client_secret=REDDIT_CLIENT_SECRET,
-        user_agent=REDDIT_USER_AGENT 
-    )
+import re
+import traceback
+from datetime import datetime
+import praw
 
-    subreddit_obj = r.subreddit(subreddit)
+def scrape_sub(subreddit: str, config: dict, sort="best", top_within="day", max_pages=100000, page_size=100):
+    try:
+        r = praw.Reddit(
+            client_id=REDDIT_CLIENT_ID,
+            client_secret=REDDIT_CLIENT_SECRET,
+            user_agent=REDDIT_USER_AGENT 
+        )
+    except Exception as e:
+        print("❌ Failed to initialize PRAW Reddit instance:")
+        traceback.print_exc()
+        return None
+
+    try:
+        subreddit_obj = r.subreddit(subreddit)
+    except Exception as e:
+        print(f"❌ Failed to fetch subreddit: {subreddit}")
+        traceback.print_exc()
+        return None
+
     sort = sort.lower()
-
+    fetch_method = None
     if sort == "hot":
-        posts = subreddit_obj.hot(limit=None)
+        fetch_method = subreddit_obj.hot
     elif sort == "new":
-        posts = subreddit_obj.new(limit=None)
+        fetch_method = subreddit_obj.new
     elif sort == "rising":
-        posts = subreddit_obj.rising(limit=None)
+        fetch_method = subreddit_obj.rising
     elif sort == "top":
-        posts = subreddit_obj.top(time_filter=top_within, limit=None)
-    
+        fetch_method = lambda **kwargs: subreddit_obj.top(time_filter=top_within, **kwargs)
     else:
-        raise ValueError(f"Unsupported sort type: {sort}")
-    
+        print(f"❌ Unsupported sort type: {sort}")
+        return None
+
     videos = []
     running_duration = 0
-    for post in posts:
-        '''if len(videos) >= gvars.config["videos per sub"]:
-            break'''
-        
-        if post.is_video and post.media and "reddit_video" in post.media:
-            try:
+    after = None
+    page = 0
+
+    while page < max_pages:
+        print(f"Switching to page number {page}")
+        try:
+            kwargs = {"limit": page_size}
+            if after:
+                kwargs["params"] = {"after": after}
+
+            posts = fetch_method(**kwargs)
+            page += 1
+            last_post = None
+
+            for post in posts:
+                last_post = post  # Needed for pagination
+
+                if not post.is_video or not post.media or "reddit_video" not in post.media:
+                    continue
+
                 media = post.media["reddit_video"]
                 video_url = media["fallback_url"].split("?")[0]
                 audio_url = re.sub(r'DASH_[^/]+\.mp4$', 'DASH_audio.mp4', video_url)
+
                 url = "https://www.reddit.com" + post.permalink
-                # Extract metadata
                 title = post.title
                 filename = re.sub(r'[\\/*?:"<>|]', "", title[:30]).strip() + ".mp4"
-                duration = media.get("duration", None)
-                width = media.get("width", None)
-                height = media.get("height", None)
+                duration = media.get("duration")
+                width = media.get("width")
+                height = media.get("height")
                 aspect_ratio = f"{width}:{height}" if width and height else None
+
                 if config["filter aspect ratio"]:
-                    if not width or not height or width == 0:
+                    if not width or not height or width == 0 or height == 0:
                         continue
                     actual_ratio = height / width
-                    difference = abs(actual_ratio - config["target_ratio"])
-                    if not difference <= config["ratio tolerance"]:
+                    if abs(actual_ratio - config["target_ratio"]) > config["ratio tolerance"]:
                         continue
-                if config["max duration"] != -1 and config["max duration"] < duration:
-                        continue
-                
+
+                if config["max duration"] != -1 and duration and config["max duration"] < duration:
+                    continue
+
                 if url in config["already posted"] and not config["reuse videos"]:
                     continue
-                
+
                 upvotes = post.score
                 posted = datetime.fromtimestamp(post.created_utc).isoformat()
                 username = post.author.name if post.author else "[deleted]"
-                has_audio = media["has_audio"]
+                has_audio = media.get("has_audio", False)
+
                 videos.append({
                     "title": title,
                     "filename": filename,
@@ -84,10 +117,22 @@ def scrape_sub(subreddit: str, config: dict, sort="best", top_within="day"):
                     "username": username,
                     "has_audio": has_audio
                 })
-                running_duration += duration
+
+                running_duration += duration if duration else 0
                 if config["short length"] != -1 and running_duration > config["short length"]:
-                        break
-            except Exception as e:
-                print(f"Skipping a post due to error: {e}")
-    videos.sort(key=lambda v: v["upvotes"], reverse=True)
-    return videos
+                    return sorted(videos, key=lambda v: v["upvotes"], reverse=True)
+
+            if last_post:
+                after = last_post.fullname
+            else:
+                break  # No more posts
+
+        except Exception as e:
+            print("⚠️ Pagination error:")
+            traceback.print_exc()
+            break
+
+    if not videos:
+        print("⚠️ No valid videos found from subreddit scrape.")
+
+    return sorted(videos, key=lambda v: v["upvotes"], reverse=True)

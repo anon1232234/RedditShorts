@@ -55,38 +55,40 @@ def send_to_gemini(client: genai.Client, prompt: str, mp4_path: Path, concat_lis
 
 def build_gemini_prompt(subreddit: str, vids_to_add: list[str]) -> str:
     return f"""
-    You are helping create viral YouTube Shorts.
+    You are a viral content strategist for YouTube Shorts, known for creating **high-retention, thumb-stopping videos**.
 
-    You're given:
-    - A subreddit name: {subreddit}
-    - An MP4 compilation of driving clips
-    - A list of the individual video clips included in the MP4 (with metadata below)
+    You are given:
+    - A subreddit: {subreddit}
+    - A compilation of driving clips in MP4 format
+    - Metadata about the clips (title, filename, duration, upvotes, username)
 
-    Your task:
-    1. Suggest a **title** for the compilation that is **short**, **clickable**, and **engaging**.
-    2. Reorder the videos to start with the most attention-grabbing ones, based on your analysis of each clip and their metadata. Do **not** simply sort by upvotes — prioritize clips that are likely to immediately grab a viewer’s attention.
-    3. Based on the **reordered list** and your **viral title**, generate:
-    - A list of **5–10 keywords** (tags) to maximize YouTube SEO visibility.
-    - A SHORT **description** (1–2 sentences) summarizing the video’s theme or highlights.
-    - **3–5 relevant hashtags**, each prefixed with `#`, suitable for YouTube Shorts.
+    Your job is to help this Short go **viral**.
 
-    IMPORTANT:
-    - Do **not** mention Reddit, scraping, or where the clips came from.
-    - Assume this is an original compilation of driving footage.
+    ### Your tasks:
+    1. Suggest a **title** that is **ultra-clickable**, **teases drama**, or **triggers curiosity** in under 60 characters. Think: “Insane Road Rage Caught on Cam” or “How Did They Survive This?!”
 
-    Metadata format:
-    Each item includes: title, filename, duration, upvotes, and username.
+    2. Reorder the clips to **hook viewers immediately** — prioritize those that start with chaos, danger, surprise, or humor.
 
-    Return JSON **strictly** in this format:
+    3. Using the reordered list and the viral title, create:
+    - **5–10 high-impact keywords** for YouTube SEO
+    - A **description** (1–2 sentences MAX) that **teases** what viewers will see — don't summarize blandly. Instead, use emotional hooks or cliffhangers.
+    - **3–5 hashtags** prefixed with `#`, relevant to the content and YouTube Shorts trends
 
+    ### IMPORTANT:
+    - NEVER mention Reddit, subreddit, or scraping.
+    - Assume all clips are original and licensed.
+    - Focus on **virality**, **retention**, and **click-through rate**.
+    - Use language that performs well on TikTok and YouTube Shorts. Your tone should be similar to what performs on channels like @WhamBaam or @FailArmy.
+
+    ### Output format (strict JSON):
     ```json
     {{
     "title": "your viral title here",
-    "order": [list of indexes into the original vids_to_add list indicating new order],
+    "order": [indexes of reordered clips],
     "keywords": ["tag1", "tag2", ...],
-    "description": "your viral description here",
+    "description": "short punchy teaser here",
     "hashtags": ["#tag1", "#tag2", ...]
-    }}'''
+    }}```
     Metadata: {json.dumps(vids_to_add, indent=2)}"""
 
 
@@ -137,7 +139,7 @@ async def gemini_generate(
             "and suggest a short, viral-style title."
         )
         
-        
+        #print(f"prompt: {full_prompt}")
         wait_until_file_active(client, file_ref)
         # Build the detailed prompt including the concat metadata
         
@@ -148,16 +150,16 @@ async def gemini_generate(
             contents=[file_ref, full_prompt]
         )
         response_text = response.text
-        print(response)
-        print()
-        print(response_text)
+        #print(response)
+       # print()
+        #print(response_text)
         match = re.search(r"\{.*\}", response.text, re.DOTALL)
         if not match:
             raise ValueError("No JSON found in Gemini response.")
-        print()
-        print()
-        print()
-        print(f"final response: {response}")
+        #print()
+        #print()
+        #print()
+        #print(f"final response: {response}")
         response = json.loads(match.group(0))
 
         
